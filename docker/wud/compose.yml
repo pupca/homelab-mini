@@ -1,6 +1,6 @@
 services:
   wud:
-    image: getwud/wud:latest
+    image: getwud/wud:8.4.0   # 9.x requires WUD_AUTH_ADMIN_USER/PASSWORD; pinned until auth is set up
     container_name: wud
     hostname: wud
     environment:
