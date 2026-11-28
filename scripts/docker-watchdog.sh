@@ -28,8 +28,32 @@ check_docker() {
     fi
 }
 
+# After a reboot OrbStack can start containers before the NFS media share is
+# mounted; Docker then fails to create the bind-mount source under ~/media
+# ("error while creating mount source path ... permission denied") and the
+# container stays Exited — restart policies don't retry a failed start.
+# Once the share is mounted, start only containers that died that way, so
+# containers stopped on purpose are left alone.
+MEDIA_MOUNT="/Users/pupca/media"
+heal_mount_failures() {
+    mount | grep -q " on ${MEDIA_MOUNT} " || return 0
+    local c
+    for c in $(docker ps -aq --filter status=exited --filter status=created); do
+        if docker inspect -f '{{.State.Error}}' "$c" 2>/dev/null | grep -q "error while creating mount source path"; then
+            local name
+            name=$(docker inspect -f '{{.Name}}' "$c" | tr -d /)
+            if docker start "$c" >/dev/null 2>&1; then
+                echo "[$(ts)] Started ${name} (had failed on missing mount source; ${MEDIA_MOUNT} is mounted now)" >> "$LOG"
+            else
+                echo "[$(ts)] Failed to start ${name} after mount-source error" >> "$LOG"
+            fi
+        fi
+    done
+}
+
 # Quick check — if Docker responds within 10s, everything is fine
 if check_docker; then
+    heal_mount_failures
     exit 0
 fi
 
@@ -54,5 +78,6 @@ echo "[$(ts)] Docker is back. Ensuring containers are up..." >> "$LOG"
 docker network inspect homelab >/dev/null 2>&1 || docker network create homelab >> "$LOG" 2>&1
 
 cd "$COMPOSE_DIR" && docker compose up -d >> "$LOG" 2>&1
+heal_mount_failures
 
 echo "[$(ts)] Recovery complete. $(docker ps -q | wc -l | tr -d ' ') containers running." >> "$LOG"
