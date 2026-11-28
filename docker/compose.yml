@@ -9,3 +9,4 @@ include:
   - wud/compose.yml
   - door_opener/compose.yml
   - monitoring/compose.yml
+  - pocketbase/compose.yml

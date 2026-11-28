@@ -16,6 +16,7 @@ Configuration for the Mac mini homelab server (`pupcas-Mac-mini.local`, 192.168.
 - **Docker stacks**:
   - `docker/media/` — transmission, prowlarr, sonarr, radarr, bazarr. Shared external `homelab` network.
   - `docker/home/` — homeassistant (pinned at 2024.6.4 during migration; points at ubuntu for MQTT/InfluxDB until those are migrated too).
+  - `docker/pocketbase/` — PocketBase 0.40.4 (built from the official release, checksum-verified) for the FY27 capacity planner. Port 8090, public at https://pocketbase.home.pupca.cz via Nginx Proxy Manager. Collections come from `pb_migrations/`; the shared planner account is read from `docker/pocketbase/.env` (`PB_PLANNER_EMAIL`, `PB_PLANNER_PASSWORD`, not in git).
 
 ## Docker network
 
