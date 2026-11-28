@@ -1,6 +1,7 @@
 #!/bin/bash
-# Watchdog: checks if Docker (OrbStack) is responsive.
-# Handles both crashes AND hangs via 10s timeout.
+# Watchdog: checks if Docker (OrbStack) is responsive and that the stack is up.
+# Handles both crashes AND hangs via 10s timeout; after a reboot, starts the
+# whole compose stack once the NFS media share is mounted.
 # Runs every 5 min via LaunchDaemon.
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export HOME=/Users/pupca
@@ -51,8 +52,33 @@ heal_mount_failures() {
     done
 }
 
+# Once per boot, as soon as the media share is mounted, bring the whole
+# stack up (docker compose up -d). OrbStack's own autostart races the NFS
+# mount, so this is what actually guarantees "everything runs after a
+# restart". The marker holds the boot time, so it runs only once per boot
+# and containers stopped by hand later on stay stopped.
+BOOT_MARKER="/Users/pupca/projects/homelab/mini/logs/.post-boot-up"
+post_boot_up() {
+    local boot
+    boot=$(sysctl -n kern.boottime | grep -o '{ sec = [0-9]*' | grep -o '[0-9]*$')
+    [ "$(cat "$BOOT_MARKER" 2>/dev/null)" = "$boot" ] && return 0
+    if ! mount | grep -q " on ${MEDIA_MOUNT} "; then
+        echo "[$(ts)] Post-boot start: waiting for ${MEDIA_MOUNT} to be mounted" >> "$LOG"
+        return 0
+    fi
+    echo "[$(ts)] Post-boot start: media mounted, running docker compose up -d" >> "$LOG"
+    docker network inspect homelab >/dev/null 2>&1 || docker network create homelab >> "$LOG" 2>&1
+    if (cd "$COMPOSE_DIR" && docker compose up -d >> "$LOG" 2>&1); then
+        echo "$boot" > "$BOOT_MARKER"
+        echo "[$(ts)] Post-boot start done. $(docker ps -q | wc -l | tr -d ' ') containers running." >> "$LOG"
+    else
+        echo "[$(ts)] Post-boot start: docker compose up -d failed, will retry next run" >> "$LOG"
+    fi
+}
+
 # Quick check — if Docker responds within 10s, everything is fine
 if check_docker; then
+    post_boot_up
     heal_mount_failures
     exit 0
 fi
